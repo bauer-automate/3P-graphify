@@ -2515,6 +2515,101 @@ def dispatch_command(cmd: str) -> None:
             sys.exit(EXIT_AMBIGUOUS)
         if _result == _QUERY_NO_MATCH or _result.startswith("No unique node match for --seed:"):
             sys.exit(EXIT_NOT_FOUND)
+    elif cmd == "files":
+        if len(sys.argv) < 3:
+            print(
+                "Usage: graphify files <community-id-or-label> [--depth N] [--budget N] [--graph path]",
+                file=sys.stderr,
+            )
+            sys.exit(1)
+        from graphify.serve import (
+            _reading_list_text,
+            _communities_from_graph,
+            _community_header,
+            _bfs,
+            _find_node,
+            find_node_ambiguity,
+        )
+        from graphify.security import sanitize_label as _sanitize_label
+        from networkx.readwrite import json_graph
+
+        query = sys.argv[2]
+        graph_path = _default_graph_path()
+        budget = 2000
+        depth = 2
+        args = sys.argv[3:]
+        i = 0
+        while i < len(args):
+            if args[i] == "--budget" and i + 1 < len(args):
+                budget = int(args[i + 1]); i += 2
+            elif args[i].startswith("--budget="):
+                budget = int(args[i].split("=", 1)[1]); i += 1
+            elif args[i] == "--depth" and i + 1 < len(args):
+                depth = int(args[i + 1]); i += 2
+            elif args[i].startswith("--depth="):
+                depth = int(args[i].split("=", 1)[1]); i += 1
+            elif args[i] == "--graph" and i + 1 < len(args):
+                graph_path = args[i + 1]; i += 2
+            elif args[i].startswith("--graph="):
+                graph_path = args[i].split("=", 1)[1]; i += 1
+            else:
+                i += 1
+        gp = Path(graph_path).resolve()
+        if not gp.exists():
+            print(f"error: graph file not found: {gp}", file=sys.stderr)
+            sys.exit(1)
+        if not gp.suffix == ".json":
+            print("error: graph file must be a .json file", file=sys.stderr)
+            sys.exit(1)
+        _enforce_graph_size_cap_or_exit(gp)
+        try:
+            # Undirected, like `query` (not `path`/`explain`): the neighborhood
+            # traversal below must explore both callers and callees of the seed.
+            _raw = json.loads(gp.read_text(encoding="utf-8"))
+            if "links" not in _raw and "edges" in _raw:
+                _raw = dict(_raw, links=_raw["edges"])
+            try:
+                G = json_graph.node_link_graph(_raw, edges="links")
+            except TypeError:
+                G = json_graph.node_link_graph(_raw)
+        except Exception as exc:
+            print(f"error: could not load graph: {exc}", file=sys.stderr)
+            sys.exit(1)
+
+        depth = min(depth, 6)
+        try:
+            cid = int(query)
+        except ValueError:
+            cid = None
+        if cid is not None:
+            members = _communities_from_graph(G).get(cid, [])
+            if not members:
+                print(f"error: community {cid} not found", file=sys.stderr)
+                sys.exit(1)
+            header = _community_header(cid, G.nodes[members[0]].get("community_name"))
+            print(_reading_list_text(G, set(members), token_budget=budget, header=f"Reading list for {header}:"))
+        else:
+            label_lower = query.lower()
+            matches = _find_node(G, label_lower)
+            if not matches:
+                print(f"error: no node matching '{query}' found", file=sys.stderr)
+                sys.exit(1)
+            rivals = find_node_ambiguity(G, label_lower)
+            if rivals:
+                listing = "\n".join(
+                    f"  {G.nodes[r].get('source_file') or r}\n    id: {r}" for r in rivals
+                )
+                print(
+                    f"Ambiguous: '{query}' matches {len(rivals)} nodes in different files.\n"
+                    f"{listing}\n"
+                    "Retry with the repo-relative path or the full node id.",
+                    file=sys.stderr,
+                )
+                sys.exit(1)
+            nid = matches[0]
+            nodes, _edges = _bfs(G, [nid], depth)
+            header = f"Reading list for {_sanitize_label(G.nodes[nid].get('label', nid))} (depth={depth}):"
+            print(_reading_list_text(G, nodes, seeds=[nid], token_budget=budget, header=header))
     elif cmd == "affected":
         if len(sys.argv) < 3:
             print("Usage: graphify affected \"<node-or-label>\" [--relation R] [--depth N] [--graph path]", file=sys.stderr)
@@ -5032,6 +5127,7 @@ def dispatch_command(cmd: str) -> None:
             paper_files = []
             image_files = []
             video_files = []
+            inventory_files = []
             deleted_files = []
             excluded_files = []
             graph_stale_sources = []
@@ -5054,6 +5150,14 @@ def dispatch_command(cmd: str) -> None:
             paper_files = [Path(p) for p in new_by_type.get("paper", [])]
             image_files = [Path(p) for p in new_by_type.get("image", [])]
             video_files = [Path(p) for p in new_by_type.get("video", [])]
+            # Inventory nodes are near-zero-cost to (re)build (no AST/LLM
+            # work), so — unlike code/doc/paper/image — they are not put
+            # through the changed-vs-unchanged manifest diff: every inventory-
+            # scoped path is regenerated each run. detect() (called inside
+            # detect_incremental() above) always recomputes inventory_files
+            # fresh, so this reflects any .graphifyignore `inventory:` edit
+            # immediately, incremental run or not.
+            inventory_files = [Path(p) for p in detection.get("inventory_files", [])]
             deleted_files = list(detection.get("deleted_files", []))
             excluded_files = list(detection.get("excluded_files", []))
             unchanged_total = sum(len(v) for v in detection.get("unchanged_files", {}).values())
@@ -5065,6 +5169,7 @@ def dispatch_command(cmd: str) -> None:
             # graph's own sources are reconciled against the current corpus.
             _seen_files = {f for _fl in files_by_type.values() for f in _fl}
             _seen_files.update(detection.get("unclassified", []))
+            _seen_files.update(detection.get("inventory_files", []))
             graph_stale_sources = _stale_graph_sources(
                 existing_graph_path, saved_graph, target, _seen_files, detection=detection
             )
@@ -5132,6 +5237,7 @@ def dispatch_command(cmd: str) -> None:
             paper_files = [Path(p) for p in files_by_type.get("paper", [])]
             image_files = [Path(p) for p in files_by_type.get("image", [])]
             video_files = [Path(p) for p in files_by_type.get("video", [])]
+            inventory_files = [Path(p) for p in detection.get("inventory_files", [])]
             deleted_files = []
             excluded_files = []
             graph_stale_sources = []
@@ -5139,6 +5245,7 @@ def dispatch_command(cmd: str) -> None:
             if existing_graph_path.exists():
                 _seen_files = {f for _fl in files_by_type.values() for f in _fl}
                 _seen_files.update(detection.get("unclassified", []))
+                _seen_files.update(detection.get("inventory_files", []))
                 graph_stale_sources = _stale_graph_sources(
                     existing_graph_path, _read_graph_for_extraction(existing_graph_path),
                     target, _seen_files, detection=detection,
@@ -5188,17 +5295,19 @@ def dispatch_command(cmd: str) -> None:
             # (#1908): they still exist on disk, the scan just stopped
             # covering them (ignore rules / --exclude changed).
             _excl_note = f"; {len(excluded_files)} excluded" if excluded_files else ""
+            _inv_note = f"; {len(inventory_files)} inventory" if inventory_files else ""
             print(
                 f"[graphify extract] {len(code_files)} code, {len(doc_files)} docs, "
                 f"{len(paper_files)} papers, {len(image_files)} images changed; "
                 f"{unchanged_total} unchanged; {len(deleted_files)} deleted"
-                f"{_excl_note}"
+                f"{_excl_note}{_inv_note}"
             )
         else:
+            _inv_note = f", {len(inventory_files)} inventory" if inventory_files else ""
             print(
                 f"[graphify extract] found {len(code_files)} code, "
                 f"{len(doc_files)} docs, {len(paper_files)} papers, "
-                f"{len(image_files)} images"
+                f"{len(image_files)} images{_inv_note}"
             )
         _ignored = sorted(detection.get("ignored", []))
         if _ignored:
@@ -5961,9 +6070,21 @@ def dispatch_command(cmd: str) -> None:
             print(f"[graphify extract] Cargo: {len(cargo_result['nodes'])} nodes, "
                   f"{len(cargo_result['edges'])} edges")
 
-        # Merge AST + semantic + pg_result + cargo_result. Order matters for deduplication: passing AST
-        # first means semantic node attributes win on collision (richer labels
-        # for symbols also referenced in docs). Hyperedges only come from the
+        # Inventory tier (#7 item 1): one lightweight name+description node per
+        # path, no AST parsing, no LLM call — see graphify/inventory.py. Always
+        # run over the full current inventory_files list (never cache-gated
+        # like ast_result/sem_result above): it's cheap enough that skipping
+        # unchanged files isn't worth the bookkeeping, and this way a
+        # .graphifyignore `inventory:` edit takes effect on the very next run.
+        inventory_result: dict = {"nodes": [], "edges": [], "input_tokens": 0, "output_tokens": 0}
+        if inventory_files:
+            from graphify.inventory import extract_inventory_corpus as _extract_inventory_corpus
+            print(f"[graphify extract] inventory extraction on {len(inventory_files)} file(s) (no AST/LLM)...")
+            inventory_result = _extract_inventory_corpus(inventory_files)
+
+        # Merge AST + semantic + inventory + pg_result + cargo_result. Order matters for
+        # deduplication: passing AST first means semantic node attributes win on collision
+        # (richer labels for symbols also referenced in docs). Hyperedges only come from the
         # semantic side.
         # Everything in sem_result is semantic tier - fresh results and cache
         # hits alike - so say so before the merge (#2843): an unstamped item
@@ -5974,8 +6095,8 @@ def dispatch_command(cmd: str) -> None:
         from graphify.llm import _stamp_semantic_origin as _stamp_sem
         _stamp_sem(sem_result)
         merged: dict = {
-            "nodes": list(ast_result.get("nodes", [])) + list(sem_result.get("nodes", [])) + list(pg_result.get("nodes", [])) + list(cargo_result.get("nodes", [])),
-            "edges": list(ast_result.get("edges", [])) + list(sem_result.get("edges", [])) + list(pg_result.get("edges", [])) + list(cargo_result.get("edges", [])),
+            "nodes": list(ast_result.get("nodes", [])) + list(sem_result.get("nodes", [])) + list(inventory_result.get("nodes", [])) + list(pg_result.get("nodes", [])) + list(cargo_result.get("nodes", [])),
+            "edges": list(ast_result.get("edges", [])) + list(sem_result.get("edges", [])) + list(inventory_result.get("edges", [])) + list(pg_result.get("edges", [])) + list(cargo_result.get("edges", [])),
             "hyperedges": list(sem_result.get("hyperedges", [])),
             "input_tokens": ast_result.get("input_tokens", 0) + sem_result.get("input_tokens", 0),
             "output_tokens": ast_result.get("output_tokens", 0) + sem_result.get("output_tokens", 0),
