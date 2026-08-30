@@ -38,7 +38,7 @@ from typing import Any
 import networkx as nx
 
 from graphify.analyze import _node_community_map
-from graphify.exporters.base import COMMUNITY_COLORS
+from graphify.exporters.base import COMMUNITY_COLORS, resolve_community_color
 from graphify.paths import write_text_atomic
 from graphify.security import sanitize_label
 
@@ -143,6 +143,7 @@ def _build_large_assets(
     G: nx.Graph,
     communities: dict[Any, list[Any]],
     community_labels: dict[Any, str] | None = None,
+    color_overrides: dict[str, str] | None = None,
     member_counts: dict[Any, int] | None = None,
     learning_overlay: dict | None = None,
 ) -> tuple[str, str, dict[str, Any]]:
@@ -275,7 +276,11 @@ def _build_large_assets(
             {
                 "cid": u32,
                 "communityId": str(cid),
-                "color": COMMUNITY_COLORS[u32 % len(COMMUNITY_COLORS)],
+                "color": (
+                    resolve_community_color(cid, community_labels, color_overrides)
+                    if color_overrides
+                    else COMMUNITY_COLORS[u32 % len(COMMUNITY_COLORS)]
+                ),
                 "label": label,
                 "count": int(count),
             }
@@ -1252,6 +1257,7 @@ def to_large_html(
     communities: dict[Any, list[Any]],
     output_path: str,
     community_labels: dict[Any, str] | None = None,
+    color_overrides: dict[str, str] | None = None,
     member_counts: dict[Any, int] | None = None,
     learning_overlay: dict | None = None,
     title: str | None = None,
@@ -1265,6 +1271,7 @@ def to_large_html(
         G,
         communities,
         community_labels=community_labels,
+        color_overrides=color_overrides,
         member_counts=member_counts,
         learning_overlay=learning_overlay,
     )
