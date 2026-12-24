@@ -16,28 +16,17 @@ build/
 graphify-out/
 .graphify_*.json
 .graphify_python
-.claude/*
-# The SessionStart hook infra is committed so graphify is ready automatically
-# on every fresh Claude Code on the web session. Everything else under
-# .claude/ (skills/, settings.local.json, ...) stays ignored — the hook
-# itself regenerates those each session rather than relying on git for them.
-# (Note: negating files inside an excluded directory requires excluding the
-# directory's *contents* with .claude/* rather than the directory .claude/
-# itself, or git won't descend into it to apply these overrides.)
-!.claude/settings.json
-!.claude/hooks/
-!.claude/hooks/**
+.claude/
 skills/
 # The packaged skill bundles under graphify/skills/ are generated, committed
 # artifacts (rendered by tools/skillgen). Keep them tracked even though the
 # broad skills/ rule above ignores install-target skill dirs elsewhere.
 !graphify/skills/
 !graphify/skills/**
-# The committed Claude Code plugin bundle (rendered by tools/skillgen, platform
-# key claude-plugin) — same negation as graphify/skills/ above: the bare
-# skills/ rule would otherwise hide it.
-!claude-plugin/skills/
-!claude-plugin/skills/**
+!/skills/
+/skills/*
+!/skills/graphify/
+!/skills/graphify/**
 # The skillgen core fragments are the human-edited source of the lean SKILL.md.
 # A global "core" ignore (for core dumps) would otherwise drop them.
 !tools/skillgen/fragments/core/
@@ -55,3 +44,8 @@ paper/
 
 # macOS Finder metadata
 .DS_Store
+
+# MSBuild restore/build output: editors with C# tooling restore the fixture
+# .csproj files on open
+tests/fixtures/**/obj/
+tests/fixtures/**/bin/
