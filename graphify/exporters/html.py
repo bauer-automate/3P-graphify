@@ -373,7 +373,7 @@ const network = new vis.Network(container, {{ nodes: nodesDS, edges: edgesDS }},
     keyboard: false,
   }},
   nodes: {{ shape: 'dot', borderWidth: 1.5 }},
-  edges: {{ smooth: {{ type: 'continuous', roundness: 0.2 }}, selectionWidth: 3 }},
+  edges: {{ smooth: false, selectionWidth: 3 }},
 }});
 
 // Theme toggle (#3894): Light / Dark / System, persisted in localStorage.
@@ -681,12 +681,14 @@ LEGEND.forEach(c => {{
     nodesDS.update(updates);
     updateSelectAllState();
   }});
-  item.innerHTML = `<span class="legend-toggle">▸</span>
-    <div class="legend-dot" style="background:${{c.color}}"></div>
+  item.innerHTML = `<div class="legend-dot" style="background:${{c.color}}"></div>
     <span class="legend-label">${{c.label}}</span>
     <span class="legend-count">${{c.count}}</span>`;
+  const toggleEl = document.createElement('span');
+  toggleEl.className = 'legend-toggle';
+  toggleEl.textContent = '▸';
+  item.prepend(toggleEl);
   item.prepend(cb);
-  const toggleEl = item.querySelector('.legend-toggle');
 
   const childrenEl = document.createElement('div');
   childrenEl.className = 'legend-children';

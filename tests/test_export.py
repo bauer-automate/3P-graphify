@@ -2421,3 +2421,20 @@ def test_to_html_hull_controls_threshold_and_aggregated_view_5787(tmp_path):
     html_dense = agg_dense.read_text(encoding="utf-8")
     assert 'id="hulls-cb" onchange=' in html_dense
     assert "let showHulls = false;" in html_dense
+
+
+def test_large_html_honours_color_overrides():
+    """The Canvas renderer must use .graphifycolors.json pins like the vis one."""
+    import networkx as nx
+    from graphify.exporters.html_large import _build_large_assets
+
+    G = nx.Graph()
+    G.add_node("a", label="a")
+    G.add_node("b", label="b")
+    _, _, meta = _build_large_assets(
+        G, {0: ["a"], 1: ["b"]}, community_labels={0: "One", 1: "Two"},
+        color_overrides={"Two": "#123456"},
+    )
+    colors = {row["label"]: row["color"] for row in meta["legend"]}
+    assert colors["Two"] == "#123456"
+    assert colors["One"] != "#123456"
