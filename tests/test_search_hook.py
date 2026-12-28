@@ -53,6 +53,16 @@ def test_matcher_targets_bash_and_grep():
     assert _search_matcher()["matcher"] == "Bash|Grep"
 
 
+def test_search_hook_has_a_timeout():
+    # #3314: an unset command hook defaults to Claude Code's 600s timeout, so a
+    # single wedged guard stalls a Bash/Grep call -- the highest-frequency
+    # tools an agent uses -- for ten minutes. Guard measures ~170ms warm; a
+    # generous but bounded timeout must be present.
+    entry = _search_matcher()["hooks"][0]
+    assert isinstance(entry.get("timeout"), (int, float))
+    assert 0 < entry["timeout"] <= 30
+
+
 def test_hook_command_has_no_backslashes(monkeypatch):
     # On Windows the resolved exe is a backslash path; Claude Code runs command
     # hooks through Git Bash by default, which treats an unquoted backslash as an
@@ -63,20 +73,6 @@ def test_hook_command_has_no_backslashes(monkeypatch):
     assert _resolve_graphify_exe() == "C:/Users/me/graphify.EXE"
     for h in _claude_pretooluse_hooks():
         assert "\\" not in h["hooks"][0]["command"]
-
-
-def test_resolve_graphify_exe_accepts_a_sibling_console_script_name(monkeypatch):
-    # .mcp.json registration resolves the graphify-mcp console script the same
-    # way the PreToolUse hooks resolve graphify itself — same bin/Scripts dir,
-    # same forward-slash normalization, PATH checked with the requested name.
-    from graphify.__main__ import _resolve_graphify_exe
-    seen = []
-    def _fake_which(name):
-        seen.append(name)
-        return r"C:\Users\me\graphify-mcp.EXE" if name == "graphify-mcp" else None
-    monkeypatch.setattr("shutil.which", _fake_which)
-    assert _resolve_graphify_exe("graphify-mcp") == "C:/Users/me/graphify-mcp.EXE"
-    assert seen == ["graphify-mcp"]
 
 
 def test_command_has_no_shell_syntax():

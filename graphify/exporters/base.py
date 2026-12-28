@@ -96,4 +96,4 @@ def resolve_community_color(
                 color = overrides.get(label)
         if color:
             return color
-    return COMMUNITY_COLORS[cid % len(COMMUNITY_COLORS)]
+    return COMMUNITY_COLORS[(cid if isinstance(cid, int) else 0) % len(COMMUNITY_COLORS)]

@@ -1,18 +1,19 @@
 {
   "name": "graphify",
   "owner": {
-    "name": "Safi Shamsi"
+    "name": "Graphify Labs",
+    "url": "https://github.com/Graphify-Labs/graphify"
   },
-  "description": "graphify — turn any repo into a queryable knowledge graph",
+  "metadata": {
+    "description": "Knowledge graph and codebase architecture intelligence for AI coding assistants",
+    "version": "0.9.133"
+  },
   "plugins": [
     {
       "name": "graphify",
-      "source": "./claude-plugin",
-      "description": "Turn any repo or folder of code, docs, papers, images, and videos into a persistent, queryable knowledge graph with god nodes, community detection, and query/path/explain tools. The bundled skill self-installs the graphifyy CLI from PyPI on first use.",
-      "version": "0.1.0",
-      "homepage": "https://github.com/safishamsi/graphify",
-      "license": "MIT",
-      "keywords": ["knowledge-graph", "graphrag", "codebase-analysis", "community-detection"]
+      "source": "./",
+      "description": "Turn any folder of code, docs, papers, images, or videos into a queryable knowledge graph with AST parsing, Leiden community detection, and local MCP tools.",
+      "version": "0.9.133"
     }
   ]
 }
